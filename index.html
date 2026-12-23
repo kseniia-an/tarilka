@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Тарілка">
-<title>Тарілка</title>
+<meta name="apple-mobile-web-app-title" content="Tarilka">
+<title>Tarilka</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
 <style>
@@ -47,6 +47,8 @@ input[type=search]{width:100%}
 #sheet header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:1}
 nav button{flex:1;border:0;border-radius:0;padding:14px 2px;font-size:13px}
+.people{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.people input{display:block;width:100%}
+.buy{flex:1}.buy b{float:right;font-weight:500}.buy input:checked~span,.buy input:checked~b{text-decoration:line-through;color:var(--muted)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -55,12 +57,15 @@ nav button{flex:1;border:0;border-radius:0;padding:14px 2px;font-size:13px}
 <div id="sheet" hidden></div>
 <nav>
 <button data-a="tab" data-v="today">Сьогодні</button>
+<button data-a="tab" data-v="plan">План</button>
 <button data-a="tab" data-v="ideas">Ідеї</button>
 <button data-a="tab" data-v="diary">Щоденник</button>
 <button data-a="tab" data-v="report">Звіт</button>
 <button data-a="tab" data-v="settings">Ще</button>
 </nav>
 <script src="data.js"></script>
+<script src="ru.js"></script>
+<script src="plan.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

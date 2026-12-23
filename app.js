@@ -10,7 +10,7 @@ function applyLang(){
   MEASURES=L(['Шия','Груди','Права рука','Ліва рука','Талія','Стегна','Праве стегно','Ліве стегно','Права гомілка','Ліва гомілка'],['Шея','Грудь','Правая рука','Левая рука','Талия','Бёдра','Правое бедро','Левое бедро','Правая голень','Левая голень']);
   MEASURE={palm:[L('Долоня','Ладонь'),L('без пальців, товщиною як долоня','без пальцев, толщиной как ладонь')],fist:['Кулак',L('стиснута кисть','сжатая кисть')],thumb:[L('Великий палець','Большой палец'),L('увесь палець, від кінчика до основи. Це приблизно 1 столова ложка','весь палец, от кончика до основания. Это примерно 1 столовая ложка')],cup:[L('Жменя','Горсть'),L('скільки вміщується в складеній долоні','сколько помещается в сложенной ладони')]};
   document.documentElement.lang=L('uk','ru');
-  const nav={plan:'План',today:L('Сьогодні','Сегодня'),ideas:L('Ідеї','Идеи'),diary:L('Щоденник','Дневник'),report:L('Звіт','Отчёт'),settings:L('Ще','Ещё')};
+  const nav={plan:'План',today:L('Сьогодні','Сегодня'),ideas:L('Ідеї','Идеи'),me:'Я'};
   document.querySelectorAll('nav button').forEach(b=>b.textContent=nav[b.dataset.v]);
 }
 const pieces = () => L(PIECES,PIECES_RU), fats = () => L(FATS,FATS_RU);
@@ -23,7 +23,7 @@ f:{day:{p:3,c:2.5,f:4,v:4},meal:{b:{p:1,c:1,f:1},l:{p:1,c:1.5,f:1.5,v:2},d:{p:1,
 m:{day:{p:4,c:3.5,f:6,v:4},meal:{b:{p:1,c:1.5,f:2},l:{p:1.5,c:2,f:2,v:2},d:{p:1.5,f:2,v:2}}}};
 const MUST = {b:['c'],l:['c','p','v'],d:['p','v']};
 
-let days = {}, st = {custom:[],recipes:[],dishes:[],have:[],hands:{},sex:'f',lang:'uk',plan:null,people:{b:1,l:1,d:1},times:{b:'08:00',l:'13:00',d:'18:30',w:'07:10'},backup:''};
+let days = {}, st = {custom:[],recipes:[],dishes:[],have:[],hands:{},sex:'f',lang:'uk',plan:null,people:{b:1,l:1,d:1},exclude:[],history:[],times:{b:'08:00',l:'13:00',d:'18:30',w:'07:10'},backup:''};
 let db, tab = 'today', date = today(), sheet = null, ideaMeal = 'l', query = '';
 
 function today(){const d=new Date();return iso(d)}
@@ -39,10 +39,13 @@ const num = n => String(Math.round(n*100)/100).replace('.',',');
 function open(){return new Promise((ok,no)=>{const r=indexedDB.open('tarilka',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
 function get(k){return new Promise(ok=>{const r=db.transaction('kv').objectStore('kv').get(k);r.onsuccess=()=>ok(r.result);r.onerror=()=>ok(undefined)})}
 function put(k,v){if(!db)return;const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.onerror=t.onabort=()=>alert(L('Не вдалося зберегти. Звільни місце на телефоні та зроби резервну копію.','Не удалось сохранить. Освободи место на телефоне и сделай резервную копию.'))}
-const saveDays = () => put('days',days), saveSt = () => put('st',st);
+const saveDays = () => put('days',days), saveSt = () => {foodMap=null;put('st',st)};
 
 const foods = () => FOODS.map(a=>({id:a[0],n:st.lang==='ru'&&FOOD_RU[a[0]]||a[1],c:a[2],fl:a[3]||''})).concat(st.custom);
-const food = id => foods().find(f=>f.id===id) || {id,n:L('(видалений продукт)','(удалённый продукт)'),c:'dr',fl:''};
+// кеш: список перебирається тисячі разів під час складання меню
+let foodMap=null;
+const findFood = id => {let f=foodMap&&foodMap.get(id);if(!f){foodMap=new Map(foods().map(x=>[x.id,x]));f=foodMap.get(id)}return f};
+const food = id => findFood(id) || {id,n:L('(видалений продукт)','(удалённый продукт)'),c:'dr',fl:''};
 const day = (d=date) => days[d] || {meals:{}};
 function editDay(){return days[date] || (days[date]={meals:{}})}
 function meal(k){const d=editDay();return d.meals[k] || (d.meals[k]={items:[],time:date===today()?now():st.times[k],photos:[]})}
@@ -59,10 +62,10 @@ const ART_M={
 palm:['112 80 800 800','M415 398Q480 382 548 388L606 414L628 450L683 486Q692 562 668 652L630 768Q520 766 416 740L344 642Q346 596 378 530Z'],
 fist:['262 240 510 510','M356 425Q358 345 454 294Q525 280 568 314Q624 310 631 350Q682 358 682 408Q678 472 664 510Q648 610 628 694Q522 716 424 694Q414 620 398 540Q352 480 356 425Z'],
 thumb:ART.thumb, cup:ART.cup};
-const ZONE={palm:'#1fb4ae',fist:'#ee8f1c',thumb:'#f5c400',cup:'#d9508a'}, VEG='#5f9e1f';
+const ZONE='#f2ac12'; // один колір для всіх зон
 function hand(type,cat){
   if(st.hands[type]) return `<img src="${st.hands[type]}" alt="">`;
-  const man=st.sex==='m', [box,path]=(man?ART_M:ART)[type], color=cat==='v'?VEG:cat==='fr'?'#e0552f':ZONE[type];
+  const man=st.sex==='m', [box,path]=(man?ART_M:ART)[type], color=ZONE;
   return `<svg viewBox="${box}" aria-hidden="true"><image href="${type}${man?'_man':''}.jpg" width="1024" height="1024"/><path d="${path}" fill="${color}" fill-opacity=".42" stroke="#fff" stroke-width="2" vector-effect="non-scaling-stroke" stroke-dasharray="4 3"/></svg>`;
 }
 function hands(cat,m){
@@ -98,25 +101,57 @@ function weekCount(flag){let n=0;for(let i=0;i<7;i++){const d=days[shift(date,-i
 function usage(){const u={};for(const d of Object.values(days))for(const m of Object.values(d.meals))for(const i of m.items)u[i.id]=(u[i.id]||0)+1;return u}
 
 // ---------- екрани ----------
-function vToday(){
-  const d=day(), all=Object.values(d.meals).flatMap(m=>m.items), t=sum(all);
-  const bar=(c,g)=>{const v=t[c]||0;return `<div class="bar"><span>${CATS[c][0]}</span><i><b style="width:${Math.min(100,v/g*100)}%"></b></i><em>${num(v)} ${L('з','из')} ${num(g)}</em></div>`};
-  const extra=(t.fr||0)+(t.s||0), rare=weekCount('r'), deli=weekCount('k');
-  let h=`<div class="nav"><button data-a="day" data-v="-1">‹</button><h1>${date===today()?L('Сьогодні','Сегодня'):date.split('-').reverse().join('.')}</h1><button data-a="day" data-v="1" ${date>=today()?'disabled':''}>›</button></div>
-  <p class="motiv">${MOTIV[new Date(date).getDate()%MOTIV.length]}</p>
-  <section>${Object.entries(NORMS[st.sex].day).map(([c,g])=>bar(c,g)).join('')}<p class="small">${L('Фрукти й солодке','Фрукты и сладкое')}: ${num(extra)} ${L('з','из')} 2${extra>2?L(' (вище орієнтиру)',' (выше ориентира)'):''}. ${L('За 7 днів: «рідкі» вуглеводи','За 7 дней: «редкие» углеводы')} ${rare}${rare>1?L(' (план: не більше 1)',' (план: не больше 1)'):''}, ${L('ковбасні вироби','колбасные изделия')} ${deli}.</p></section>`;
-  for(const [k,name] of Object.entries(MEALS)){
-    const m=d.meals[k]||{items:[],photos:[]}, miss=missing(k,m.items);
-    const need=miss.filter(x=>x.must), opt=miss.filter(x=>!x.must);
-    h+=`<section><div class="row"><h2>${name}</h2>${m.items.length?`<input type="time" data-c="time" data-k="${k}" value="${esc(m.time)}">`:''}</div>`;
-    h+=m.items.map((i,n)=>{const f=food(i.id);return `<button class="item" data-a="edit" data-k="${k}" data-v="${n}"><span>${esc(f.n)}<small>${SIZES.find(s=>s[0]===i.m)?.[1]||''}</small></span>${f.c==='dr'?'':hands(f.c,i.m)}</button>`}).join('');
-    h+=need.length?`<p class="need">${L('Ще додай','Ещё добавь')}: ${need.map(x=>`${CATS[x.c][0].toLowerCase()} ${num(x.left)} (${CATS[x.c][2]})`).join(', ')}</p>`:(m.items.length?`<p class="done">✓ ${L('Основне є','Основное есть')}</p>`:'');
-    if(opt.length) h+=`<p class="small">${L('За бажанням','По желанию')}: ${opt.map(x=>CATS[x.c][0].toLowerCase()).join(', ')}</p>`;
-    h+=tips(k).map(x=>`<p class="tip">${x}</p>`).join('');
-    if(m.photos.length) h+=`<div class="photos">${m.photos.map((p,n)=>`<button data-a="delphoto" data-k="${k}" data-v="${n}"><img src="${p}" alt="${L('фото страви','фото блюда')}"></button>`).join('')}</div>`;
-    h+=`${!m.items.length&&st.plan?.days[date]?.[k]?`<button class="item" data-a="planeat" data-k="${k}"><span><small>${L('За планом, натисни, щоб записати','По плану, нажми, чтобы записать')}</small>${esc(dishName(st.plan.days[date][k]))}</span></button>`:''}<div class="actions"><button class="primary" data-a="add" data-k="${k}">+ ${L('Додати','Добавить')}</button><label class="btn">Фото<input type="file" accept="image/*" data-c="photo" data-k="${k}" hidden></label>
-    <button data-a="yesterday" data-k="${k}">${L('Як учора','Как вчера')}</button>${m.items.length?`<button data-a="savedish" data-k="${k}">${L('Зберегти страву','Сохранить блюдо')}</button>`:''}<button data-a="feel" data-k="${k}">${L('Голод і настрій','Голод и настроение')}${m.hunger||m.mood?' ✓':''}</button></div></section>`;
+// «1 долоня», «2 долоні», «1,5 кулака», «5 пальців»
+const UNITS = {p:[['долоня','долоні','долонь','долоні'],['ладонь','ладони','ладоней','ладони']],
+c:[['кулак','кулаки','кулаків','кулака'],['кулак','кулака','кулаков','кулака']],
+f:[['палець','пальці','пальців','пальця'],['палец','пальца','пальцев','пальца']]};
+function units(c,n){const u=L(...UNITS[c==='v'?'c':c]);return num(n)+' '+u[n%1?3:n===1?0:n<5?1:2]}
+const handSrc = c => {const t=CATS[c][1];return st.hands[t]||`${t}${st.sex==='m'?'_man':''}.jpg`};
+// Плитки-руки: з’їдене кольорове, те, що лишилось, порожнє з плюсом
+function slots(c,goalN,v,k){
+  const src=esc(handSrc(c)), label=`${L('Додати','Добавить')}: ${CATS[c][0]}`;
+  let t='';
+  for(let i=0;i<goalN-0.01;i++){
+    const size=Math.min(1,goalN-i), part=Math.max(0,Math.min(1,(v-i)/size));
+    t+=`<button class="tile ${size<1?'half':''} ${part>=0.99?'full':''}" data-a="addcat" data-v="${c}" data-k="${k}" aria-label="${label}"><img src="${src}" alt="">${part>0?`<i style="width:${part*100}%"><img src="${src}" alt="" style="--w:${100/part}%"></i>`:'<span>+</span>'}</button>`;
   }
+  const left=goalN-v, state=left>0.01?units(c,left):left<-0.01?'✓ +'+num(-left):'✓';
+  return `<section><header>${CATS[c][0]}<small>${state}</small></header><div class="tiles">${t}</div></section>`;
+}
+// який прийом розгорнуто
+let openMeal=null;
+function currentMeal(){
+  if(openMeal) return openMeal;
+  if(date===today()) return autoMeal();
+  return Object.keys(MEALS).find(k=>!day().meals[k]?.items.length)||'b';
+}
+function vToday(){
+  const d=day(), all=Object.values(d.meals).flatMap(m=>m.items), t=sum(all), cur=currentMeal();
+  const extra=(t.fr||0)+(t.s||0), rare=weekCount('r'), deli=weekCount('k');
+  let h=`<div class="nav"><button data-a="day" data-v="-1" aria-label="${L('попередній день','предыдущий день')}">‹</button><h1>${date===today()?L('Сьогодні','Сегодня'):date.split('-').reverse().join('.')}</h1><button data-a="day" data-v="1" ${date>=today()?'disabled':''} aria-label="${L('наступний день','следующий день')}">›</button></div>`;
+  if(date===today()) h+=thawHint();
+  h+=`<div class="slots">${Object.entries(NORMS[st.sex].day).sort((a,b)=>'pcvf'.indexOf(a[0])-'pcvf'.indexOf(b[0])).map(([c,g])=>slots(c,g,t[c]||0,cur)).join('')}</div>
+  <button class="wide primary" data-a="add" data-k="${cur}">${L('Додати в','Добавить в')} ${L({b:'сніданок',l:'обід',d:'вечерю'}[cur],{b:'завтрак',l:'обед',d:'ужин'}[cur])}</button>`;
+  for(const [k,name] of Object.entries(MEALS)){
+    const m=d.meals[k]||{items:[],photos:[]}, miss=missing(k,m.items), need=miss.filter(x=>x.must), opt=miss.filter(x=>!x.must), open=k===cur;
+    const names=m.items.map(i=>food(i.id).n.replace(/ \(.*\)/,'')).join(', ');
+    const planned=!m.items.length&&st.plan?.days[date]?.[k];
+    h+=`<section class="meal"><button class="head" data-a="openmeal" data-k="${k}" aria-expanded="${open}"><b>${name}</b><small>${open?'':esc(names)||(planned?L('за планом: ','по плану: ')+esc(dishName(planned)):L('ще порожньо','пока пусто'))}${!open&&m.items.length&&!need.length?' ✓':''}</small></button>`;
+    if(open){
+      if(m.items.length) h+=`<label class="small">${L('Час','Время')} <input type="time" data-c="time" data-k="${k}" value="${esc(m.time)}"></label>`;
+      h+=m.items.map((i,n)=>{const f=food(i.id);return `<button class="item" data-a="edit" data-k="${k}" data-v="${n}"><span>${esc(f.n)}<small>${SIZES.find(s=>s[0]===i.m)?.[1]||''}</small></span>${f.c==='dr'?'':hands(f.c,i.m)}</button>`}).join('');
+      h+=need.length?`<p class="need">${L('Ще додай','Ещё добавь')}: ${need.map(x=>`${CATS[x.c][0].toLowerCase()} (${x.c==='fr'||x.c==='s'?num(x.left):units(x.c,x.left)})`).join(', ')}</p>`:(m.items.length?`<p class="done">✓ ${L('Основне є','Основное есть')}</p>`:'');
+      if(opt.length) h+=`<p class="small">${L('За бажанням','По желанию')}: ${opt.map(x=>CATS[x.c][0].toLowerCase()).join(', ')}</p>`;
+      h+=tips(k).map(x=>`<p class="tip">${x}</p>`).join('');
+      if(m.photos.length) h+=`<div class="photos">${m.photos.map((p,n)=>`<button data-a="delphoto" data-k="${k}" data-v="${n}"><img src="${p}" alt="${L('фото страви','фото блюда')}"></button>`).join('')}</div>`;
+      if(planned) h+=`<button class="item" data-a="planeat" data-k="${k}"><span><small>${L('За планом, натисни, щоб записати','По плану, нажми, чтобы записать')}</small>${esc(dishName(planned))}</span></button>`;
+      h+=`<div class="actions"><label class="btn">Фото<input type="file" accept="image/*" data-c="photo" data-k="${k}" hidden></label>
+    <button data-a="yesterday" data-k="${k}">${L('Як учора','Как вчера')}</button>${m.items.length?`<button data-a="savedish" data-k="${k}">${L('Зберегти страву','Сохранить блюдо')}</button>`:''}<button data-a="feel" data-k="${k}">${L('Голод і настрій','Голод и настроение')}${m.hunger||m.mood?' ✓':''}</button></div>`;
+    }
+    h+='</section>';
+  }
+  h+=`<p class="small">${L('Фрукти й солодке','Фрукты и сладкое')}: ${num(extra)} ${L('з','из')} 2${extra>2?L(' (вище орієнтиру)',' (выше ориентира)'):''}. ${L('За 7 днів: «рідкі» вуглеводи','За 7 дней: «редкие» углеводы')} ${rare}${rare>1?L(' (план: не більше 1)',' (план: не больше 1)'):''}, ${L('ковбасні вироби','колбасные изделия')} ${deli}.</p>
+  <p class="motiv">${MOTIV[new Date(date).getDate()%MOTIV.length]}</p>`;
   return h;
 }
 
@@ -193,6 +228,11 @@ function vSettings(){
 }
 
 // ---------- вікна ----------
+// що вже є в прийомі: видно, чи продукт додався
+function addFoot(s){
+  const items=day().meals[s.k]?.items||[];
+  return `<div class="foot" role="status"><p>${items.length?(s.added?'✓ '+L('Додано','Добавлено')+'. ':'')+L('У прийомі: ','В приёме: ')+items.map(i=>esc(food(i.id).n.replace(/ \(.*\)/,''))).join(', '):L('Поки порожньо. Обери продукт.','Пока пусто. Выбери продукт.')}</p><button class="wide primary" data-a="close">${L('Готово','Готово')}</button></div>`;
+}
 function vSheet(){
   const s=sheet;
   if(s.type==='planpick') return vPlanSheet();
@@ -203,8 +243,8 @@ function vSheet(){
     const chips=cats.map(c=>`<button class="${c===s.cat&&!query?'on':''}" data-a="cat" data-v="${c}">${CATS[c][0]}</button>`).join('')+(s.type==='add'?`<button class="${s.cat==='my'?'on':''}" data-a="cat" data-v="my">${L('Мої страви','Мои блюда')}</button>`:'');
     let body;
     if(s.cat==='my'&&!query) body=st.dishes.map((d,i)=>`<div class="row"><button class="item" data-a="usedish" data-v="${i}">${esc(d.n)}</button><button data-a="deldish" data-v="${i}" aria-label="${L('видалити','удалить')}">✕</button></div>`).join('')||`<p class="small">${L('Тут з’являться страви, які ти збережеш кнопкою «Зберегти страву».','Здесь появятся блюда, которые ты сохранишь кнопкой «Сохранить блюдо».')}</p>`;
-    else body=list.map(f=>`<button class="item ${s.type==='pick'&&st.have.includes(f.id)?'on':''}" data-a="${s.type==='pick'?'toggle':'food'}" data-v="${f.id}">${esc(f.n)}</button>`).join('');
-    return `<header><h2>${s.type==='pick'?L('Що є вдома','Что есть дома'):MEALS[s.k]}</h2><button data-a="close">${L('Готово','Готово')}</button></header><input type="search" id="q" placeholder="${L('Пошук','Поиск')}" value="${esc(query)}"><div class="chips">${chips}</div><div id="list">${body}</div>${s.type==='add'&&s.cat!=='my'?`<button class="wide" data-a="custom">+ ${L('Свій продукт у','Свой продукт в')} «${CATS[s.cat]?.[0]}»</button>`:''}`;
+    else body=list.map(f=>`<button class="item ${s.type==='pick'&&st.have.includes(f.id)?'on':''} ${s.type==='add'&&day().meals[s.k]?.items.some(i=>i.id===f.id)?'in':''}" data-a="${s.type==='pick'?'toggle':'food'}" data-v="${f.id}">${esc(f.n)}</button>`).join('');
+    return `<header><h2>${s.type==='pick'?L('Що є вдома','Что есть дома'):MEALS[s.k]}</h2><button data-a="close">${s.type==='pick'?L('Готово','Готово'):L('Закрити','Закрыть')}</button></header><input type="search" id="q" placeholder="${L('Пошук','Поиск')}" value="${esc(query)}"><div class="chips scrollx">${chips}</div><div id="list">${body}</div>${s.type==='add'&&s.cat!=='my'?`<button class="wide" data-a="custom">+ ${L('Свій продукт у','Свой продукт в')} «${CATS[s.cat]?.[0]}»</button>`:''}${s.type==='add'?addFoot(s):''}`;
   }
   if(s.type==='size'){
     const f=food(s.id);
@@ -224,9 +264,13 @@ function vSheet(){
   }
 }
 
+let meView='diary';
+const vMe = () => `<div class="chips">${[['diary',L('Щоденник','Дневник')],['report',L('Звіт','Отчёт')],['settings',L('Налаштування','Настройки')]].map(([k,n])=>`<button class="${meView===k?'on':''}" data-a="meview" data-v="${k}">${n}</button>`).join('')}</div>`+{diary:vDiary,report:vReport,settings:vSettings}[meView]();
+
 function render(){
+  foodMap=null;
   const y=scrollY, sy=$('#sheet').scrollTop;
-  $('#main').innerHTML={today:vToday,plan:vPlan,diary:vDiary,ideas:vIdeas,report:vReport,settings:vSettings}[tab]();
+  $('#main').innerHTML={today:vToday,plan:vPlan,ideas:vIdeas,me:vMe}[tab]();
   $('#sheet').hidden=!sheet;
   $('#sheet').innerHTML=sheet?vSheet():'';
   $('#sheet').scrollTop=sy; scrollTo(0,y);
@@ -264,15 +308,17 @@ function shrink(file,max=1000,square=false){return new Promise((ok,no)=>{const i
   c.width=sw*k;c.height=sh*k;c.getContext('2d').drawImage(img,(img.width-sw)/2,(img.height-sh)/2,sw,sh,0,0,c.width,c.height);URL.revokeObjectURL(url);ok(c.toDataURL('image/jpeg',0.75))};img.onerror=no;img.src=url})}
 
 // ---------- дії ----------
-function addItems(k,items){meal(k).items.push(...items.map(i=>({...i})));saveDays()}
+function addItems(k,items){openMeal=k;meal(k).items.push(...items.map(i=>({...i})));saveDays()}
 const autoMeal = () => {const h=new Date().getHours();return h<11?'b':h<16?'l':'d'};
 const act = {
-  tab:v=>{tab=v;sheet=null}, day:v=>{date=shift(date,+v)}, close:()=>{sheet=null;query=''},
+  tab:v=>{tab=v;sheet=null;openMeal=null;scrollTo(0,0)}, day:v=>{date=shift(date,+v);openMeal=null}, close:()=>{sheet=null;query=''},
+  openmeal:(v,k)=>{openMeal=k}, meview:v=>{meView=v},
+  addcat:(v,k)=>{openMeal=k;sheet={type:'add',k,cat:v};query=''},
   add:(v,k)=>{sheet={type:'add',k,cat:k==='b'?'c':'p'};query=''},
   cat:v=>{sheet.cat=v;query=''},
   food:v=>{const f=food(v);if(f.c==='dr'){addItems(sheet.k,[{id:v,m:1}]);sheet=null}else sheet={type:'size',k:sheet.k,cat:sheet.cat,id:v};query=''},
   back:()=>{sheet=sheet.n!=null?null:{type:'add',k:sheet.k,cat:sheet.cat}},
-  size:v=>{if(sheet.n!=null){meal(sheet.k).items[sheet.n].m=+v;saveDays();sheet=null}else{addItems(sheet.k,[{id:sheet.id,m:+v}]);sheet={type:'add',k:sheet.k,cat:sheet.cat}}},
+  size:v=>{if(sheet.n!=null){meal(sheet.k).items[sheet.n].m=+v;saveDays();sheet=null}else{addItems(sheet.k,[{id:sheet.id,m:+v}]);sheet={type:'add',k:sheet.k,cat:sheet.cat,added:true}}},
   edit:(v,k)=>{const i=day().meals[k].items[+v];if(food(i.id).c==='dr'){if(confirm(L('Прибрати напій?','Убрать напиток?'))){meal(k).items.splice(+v,1);saveDays()}}else sheet={type:'size',k,id:i.id,n:+v}},
   remove:()=>{meal(sheet.k).items.splice(sheet.n,1);saveDays();sheet=null},
   yesterday:(v,k)=>{const p=days[shift(date,-1)]?.meals[k];if(!p?.items.length)return alert(L('Учора цей прийом не записаний.','Вчера этот приём не записан.'));if(day().meals[k]?.items.length&&!confirm(L('Замінити записане на вчорашнє?','Заменить записанное на вчерашнее?')))return;meal(k).items=p.items.map(i=>({...i}));saveDays()},
@@ -324,8 +370,8 @@ document.addEventListener('change',async e=>{
   try{db=await open();days=await get('days')||{};st={...st,...await get('st')}}catch(e){alert(L('Браузер не дозволяє зберігати дані (можливо, приватний режим). Записи не збережуться.','Браузер не разрешает сохранять данные (возможно, приватный режим). Записи не сохранятся.'))}
   navigator.storage?.persist?.();
   applyLang();
-  const q=new URLSearchParams(location.search).get('tab'); if(q) tab=q;
+  const q=new URLSearchParams(location.search).get('tab'); if(['diary','report','settings'].includes(q)){tab='me';meView=q}else if(q) tab=q;
   render();
   if('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js');
-  if(Object.keys(days).length>6 && (!st.backup||st.backup<shift(today(),-7))) setTimeout(()=>alert(L('Час зберегти резервну копію: Налаштування → Зберегти копію.','Пора сохранить резервную копию: Настройки → Сохранить копию.')),500);
+  if(Object.keys(days).length>6 && (!st.backup||st.backup<shift(today(),-7))) setTimeout(()=>alert(L('Час зберегти резервну копію: Я → Налаштування → Зберегти копію.','Пора сохранить резервную копию: Я → Настройки → Сохранить копию.')),500);
 })();

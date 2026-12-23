@@ -6,17 +6,23 @@ const POOL = {
 b:{c:['oats','buckwheat','bread','millet','crisp'],p:['eggs','cottage','yogurt','skyr'],f:['nuts','cheese','butter','avocado']},
 l:{p:['chicken','turkey','pork','beef','mince'],c:['buckwheat','brownrice','bulgur','couscous','wpasta','batat'],f:['olive','oil','seeds'],v:['cucumber','tomato','pepper','greens','cabbage','carrot','beet','zucchini']},
 d:{p:['chicken','turkey','whitefish','redfish','eggs','pork'],f:['olive','oil','seeds','avocado'],v:['cucumber','tomato','pepper','greens','cabbage','zucchini','eggplant','mushroom']}};
-// Страви з рідкісними чи «перекусними» інгредієнтами не пропонуємо самі, але їх можна обрати вручну
-const NOT_AUTO = ['Хрусткий нут','Домашня гранола','Салат з інжиром','Тартар із краба та огірка','Спаржа в беконі'];
+// Страви з рідкісними чи «перекусними» інгредієнтами та з сирою рибою не пропонуємо самі, але їх можна обрати вручну
+const NOT_AUTO = ['Хрусткий нут','Домашня гранола','Салат з інжиром','Тартар із краба та огірка','Тартар із форелі','Спаржа в беконі'];
+const CUISINES = {ua:['українська','украинская'],as:['азійська','азиатская'],it:['італійська','итальянская'],ge:['грузинська','грузинская'],in:['індійська','индийская']};
+const MARINADE = {ua:['часник, гірчиця, паприка, олія','чеснок, горчица, паприка, масло'],as:['соєвий соус, імбир, часник, лайм','соевый соус, имбирь, чеснок, лайм'],
+it:['оливкова олія, лимон, орегано, базилік','оливковое масло, лимон, орегано, базилик'],ge:['хмелі-сунелі, аджика, кінза, часник','хмели-сунели, аджика, кинза, чеснок'],in:['йогурт або лимон, карі чи гарам масала, куркума, часник','йогурт или лимон, карри или гарам масала, куркума, чеснок']};
+const THAW = ['chicken','turkey','pork','beef','mince','whitefish','redfish','shrimp'];
+const KIND = {chicken:'chicken',smoked:'chicken',turkey:'turkey',beef:'meat',pork:'meat',mince:'meat',ham:'meat',whitefish:'fish',tuna:'fish',crab:'fish',redfish:'red',shrimp:'red',eggs:'veg',lentil:'veg',beans:'veg',chickpea:'veg',peas:'veg',edamame:'veg'};
 
 const shuffle = a => a.map(x=>[Math.random(),x]).sort((x,y)=>x[0]-y[0]).map(x=>x[1]);
 const portion = m => Math.min(1.5,Math.max(0.5,Math.round(m*4)/4));
 const allRecipes = () => RECIPES.concat(st.recipes);
+const excluded = id => st.exclude.includes(id);
 
 // Додає відсутні частини прийому та розподіляє порції
 function compose(k,base,extra){
-  const want=goal(k), list=base.map(id=>({id,c:food(id).c})).filter(i=>i.c!=='dr'&&i.c!=='s');
-  const ok = id => {const fl=food(id).fl;return !fl.includes('r')&&!fl.includes('k')&&!(k==='d'&&fl.includes('d'))};
+  const want=goal(k), list=base.filter(id=>!excluded(id)).map(id=>({id,c:food(id).c})).filter(i=>i.c!=='dr'&&i.c!=='s');
+  const ok = id => {const fl=food(id).fl;return !excluded(id)&&!fl.includes('r')&&!fl.includes('k')&&!(k==='d'&&fl.includes('d'))};
   for(const c of Object.keys(want)){
     const need = c==='v'?2:1;
     let have=list.filter(i=>i.c===c).length;
@@ -30,31 +36,87 @@ const fromRecipe = (k,r) => ({r:r.n,items:compose(k,r.need,r.opt)});
 const plate = k => ({items:compose(k,[],[])});
 
 function candidates(k){
-  return shuffle(allRecipes().filter(r=>r.m.includes(k)&&!NOT_AUTO.includes(r.n)&&!(k==='d'&&r.need.some(i=>food(i).fl.includes('d')))));
+  return shuffle(allRecipes().filter(r=>r.m.includes(k)&&!NOT_AUTO.includes(r.n)&&!r.need.some(excluded)&&!(k==='d'&&r.need.some(i=>food(i).c==='c'||food(i).fl.includes('d')))));
 }
 const copy = d => d && {...d,items:d.items.map(i=>({...i}))};
 
+// ---------- порції на сім’ю ----------
+// st.people: у скільки разів більше за твою порцію, окремо для кожного прийому
+const others = k => Math.max(0,st.people[k]-1);
+
+// ---------- правила тижня ----------
+const meta = x => x&&x.r&&META[x.r]||['',x&&x.r?25:20];
+const mainP = x => {const r=x.r&&allRecipes().find(r=>r.n===x.r), ids=x.items.map(i=>i.id); return r&&r.need.find(i=>food(i).c==='p'&&ids.includes(i)) || ids.find(i=>food(i).c==='p')};
+const kind = x => KIND[mainP(x)]||'other';
+const key = x => x.r||x.d||x.items.map(i=>i.id).join();
+const hasFlag = (x,fl) => x.items.some(i=>food(i.id).fl.includes(fl));
+const sideOf = x => x.items.find(i=>food(i.id).c==='c')?.id;
+
+const PATTERN = {b:[0,1,2,3,4,0,1],l:[0,0,1,1,2,2,3],d:[0,1,1,2,2,3,3]};
+// Штрафні бали тижня: чим менше, тим краще дотримані правила
+function penalty(w,history,lastWeek){
+  let s=0;
+  const main=w.flatMap(d=>[d.l,d.d]), all=w.flatMap(d=>[d.b,d.l,d.d]), count=k=>main.filter(x=>kind(x)===k).length;
+  const over=(n,max)=>Math.max(0,n-max), under=(n,min)=>Math.max(0,min-n);
+  for(const d of w) if(mainP(d.l)&&kind(d.l)===kind(d.d)) s+=5;
+  const fish=count('fish')+count('red');
+  s+=8*over(count('chicken'),4)+6*under(fish,2)+3*over(fish,5)+3*over(count('red'),2);
+  s+=4*under(count('meat'),2)+4*over(count('meat'),4)+3*over(count('turkey'),2)+3*under(count('veg'),1)+2*over(count('veg'),3)+2*over(count('other'),2);
+  s+=8*over(all.filter(x=>hasFlag(x,'k')).length,3)+8*over(all.filter(x=>hasFlag(x,'r')).length,1);
+  s+=3*under(new Set(main.map(sideOf).concat(w.map(d=>d.d.side)).filter(Boolean)).size,4);
+  s+=4*under(new Set(main.map(x=>meta(x)[0]).filter(Boolean)).size,3);
+  const uniq=[...new Map(main.map(x=>[key(x),x])).values()];
+  if(history.length){const fresh=uniq.filter(x=>x.r&&!history.includes(x.r)).length; s+=2*under(fresh,2)+over(fresh,3)}
+  s+=2*uniq.filter(x=>lastWeek.includes(key(x))).length;
+  s+=uniq.filter(x=>!x.r&&!x.d).length;
+  // активний час: друга поява страви це вже готове з холодильника
+  const seen=new Set();
+  for(const d of w){let t=0;for(const x of [d.l,d.d]){if(!seen.has(key(x))){seen.add(key(x));t+=meta(x)[1]}else t+=5} s+=over(t,30)}
+  return s;
+}
+
 function fillWeek(){
-  const start=today(), week={}, pattern={b:[0,1,2,0,1,2,0],l:[0,0,1,1,2,2,3],d:[0,1,1,2,2,3,3]};
-  const set={};
-  for(const k of Object.keys(MEALS)){
-    const recs=candidates(k), mine=shuffle(st.dishes.filter(d=>sum(d.items).p&&(k!=='d'||!sum(d.items).c))).slice(0,1);
-    // чергуємо рецепти, прості тарілки та ваші збережені страви
-    set[k]=[0,1,2,3].map(n=>n===0&&mine.length?{d:mine[0].n,items:mine[0].items.map(i=>({...i}))}:n%2===0&&recs.length?fromRecipe(k,recs.pop()):n===3&&recs.length?fromRecipe(k,recs.pop()):plate(k));
-    set[k]=shuffle(set[k]);
+  const start=today(), history=st.history, lastWeek=planDates().flatMap(d=>['l','d'].map(k=>st.plan.days[d]?.[k]).filter(Boolean).map(key));
+  const own = k => st.dishes.filter(d=>sum(d.items).p&&(k!=='d'||!sum(d.items).c)&&!d.items.some(i=>excluded(i.id))).map(d=>({d:d.n,items:d.items.map(i=>({...i}))}));
+  const options = k => shuffle(candidates(k).map(r=>fromRecipe(k,r)).concat(shuffle(own(k)).slice(0,1),[plate(k),plate(k)]));
+  const breakfasts=shuffle(shuffle(own('b')).slice(0,1).concat(candidates('b').map(r=>fromRecipe('b',r))));
+  while(breakfasts.length<5) breakfasts.push(plate('b'));
+  const sides=shuffle(POOL.l.c.filter(id=>!excluded(id)));
+  let best=null, bestScore=1e9;
+  for(let n=0;n<900&&bestScore>0;n++){
+    const b=shuffle(breakfasts).slice(0,5), l=options('l').slice(0,4), used=new Set(l.map(key));
+    const d=options('d').filter(x=>!used.has(key(x))).slice(0,4);
+    const w=[0,1,2,3,4,5,6].map(i=>({b:copy(b[PATTERN.b[i]]),l:copy(l[PATTERN.l[i]]),d:copy(d[PATTERN.d[i]])}));
+    // гарнір на вечерю лише для родини, твоя порція без вуглеводів
+    w.forEach((x,i)=>{if(others('d')&&sides.length)x.d.side=sides[PATTERN.d[i]%sides.length]});
+    const score=penalty(w,history,lastWeek);
+    if(score<bestScore){best=w;bestScore=score}
   }
-  for(let i=0;i<7;i++) week[shift(start,i)]={b:copy(set.b[pattern.b[i]]),l:copy(set.l[pattern.l[i]]),d:copy(set.d[pattern.d[i]])};
-  st.plan={start,days:week,done:{},own:[]};
+  const names=[...new Set(best.flatMap(x=>[x.l.r,x.d.r]).filter(Boolean))];
+  if(history.length) best.forEach(x=>[x.l,x.d].forEach(m=>{if(m.r&&!history.includes(m.r))m.new=true}));
+  st.history=names.concat(history.filter(n=>!names.includes(n))).slice(0,30);
+  st.plan={start,days:Object.fromEntries(best.map((x,i)=>[shift(start,i),x])),done:{},own:[]};
   saveSt();
 }
 
 function dishName(x){
-  if(x.r){const r=allRecipes().find(r=>r.n===x.r);if(r)return recipe(r).n}
+  if(x.r){const r=allRecipes().find(r=>r.n===x.r);if(r){const id=mainP(x), extra=id&&!r.need.some(i=>food(i).c==='p')?' + '+food(id).n.replace(/ \(.*\)/,'').toLowerCase():'';return recipe(r).n+extra}}
   if(x.d) return x.d;
   return x.items.filter(i=>['p','c','v'].includes(food(i.id).c)).map(i=>food(i.id).n.replace(/ \(.*\)/,'')).join(' + ');
 }
 const weekday = d => new Date(d+'T12:00').toLocaleDateString(L('uk','ru'),{weekday:'short',day:'numeric',month:'numeric'});
 const planDates = () => st.plan?[0,1,2,3,4,5,6].map(i=>shift(st.plan.start,i)):[];
+const short = id => food(id).n.replace(/ \(.*\)/,'');
+
+// ---------- розморозка ----------
+function thawList(d){
+  const ids=new Set(['l','d'].flatMap(k=>st.plan?.days[d]?.[k]?.items.map(i=>i.id)||[]).filter(id=>THAW.includes(id)));
+  return [...ids].map(short).join(', ').toLowerCase();
+}
+function thawHint(){
+  const t=shift(today(),1), list=thawList(t);
+  return list?`<section><p class="need">${L('Увечері переклади з морозилки в холодильник на завтра:','Вечером переложи из морозилки в холодильник на завтра:')} <b>${esc(list)}</b></p></section>`:'';
+}
 
 // ---------- покупки ----------
 // Скільки купувати сирого на 1 г готового
@@ -73,6 +135,7 @@ function totals(){
   for(const d of planDates()) for(const k of Object.keys(MEALS)){
     const x=st.plan.days[d]?.[k]; if(!x) continue;
     for(const i of x.items){const f=food(i.id);t[i.id]=(t[i.id]||0)+grams(f)*i.m*st.people[k]}
+    if(x.side&&others(k)) t[x.side]=(t[x.side]||0)+grams(food(x.side))*others(k);
   }
   return t;
 }
@@ -103,22 +166,52 @@ function prep(){
   for(const d of planDates()) for(const k of Object.keys(MEALS)){
     const x=st.plan.days[d]?.[k]; if(!x) continue;
     const key=k+dishName(x), e=map.get(key)||{n:dishName(x),k,days:[],x};
-    e.days.push(d); map.set(key,e);
+    e.days.push(d); e.portions=(e.portions||0)+st.people[k]; map.set(key,e);
   }
   return [...map.values()];
+}
+
+// ---------- порції та виключені продукти ----------
+function vFamily(){
+  const list=foods().filter(f=>['p','c','v'].includes(f.c));
+  return `<section><h2>${L('Порції на сім’ю','Порции на семью')}</h2><p class="small">${L('У скільки разів більше за твою порцію. Ти = 1, дорослий чоловік ≈ 1,3, дитина ≈ 0,5.','Во сколько раз больше твоей порции. Ты = 1, взрослый мужчина ≈ 1,3, ребёнок ≈ 0,5.')}</p>
+  <div class="people">${Object.entries(MEALS).map(([k,n])=>`<label>${n}<input type="number" min="1" max="15" step="0.05" inputmode="decimal" data-c="people" data-k="${k}" value="${st.people[k]}"></label>`).join('')}</div></section>
+  <section><details data-fam ${famOpen?'open':''}><summary><b>${L('Не пропонувати','Не предлагать')}</b><small>${L('виключено','исключено')}: ${st.exclude.length}</small></summary>
+  <div class="chips">${list.map(f=>`<button class="${excluded(f.id)?'on':''}" data-a="exclude" data-v="${f.id}">${esc(short(f.id))}</button>`).join('')}</div></details></section>`;
+}
+function weekSummary(){
+  const main=planDates().flatMap(d=>['l','d'].map(k=>st.plan.days[d]?.[k]).filter(Boolean)), n=(...k)=>main.filter(x=>k.includes(kind(x))).length;
+  const cuisines=[...new Set(main.map(x=>meta(x)[0]).filter(Boolean))].map(c=>L(...CUISINES[c]));
+  return `<p class="small">${L('Обіди та вечері','Обеды и ужины')}: ${L('курка','курица')} ${n('chicken')}, ${L('риба','рыба')} ${n('fish','red')}, ${L('м’ясо','мясо')} ${n('meat')}, ${L('індичка','индейка')} ${n('turkey')}, ${L('бобові та яйця','бобовые и яйца')} ${n('veg')}.${cuisines.length?' '+L('Кухні','Кухни')+': '+cuisines.join(', ')+'.':''}</p>`;
+}
+// активні хвилини на обід і вечерю; повтор попереднього дня це вже готове
+function dayMinutes(d){
+  const before=new Set(planDates().filter(x=>x<d).flatMap(x=>['l','d'].map(k=>st.plan.days[x]?.[k]).filter(Boolean).map(key)));
+  return ['l','d'].map(k=>st.plan.days[d]?.[k]).filter(Boolean).reduce((s,x)=>s+(before.has(key(x))?5:meta(x)[1]),0);
+}
+function vPrep(){
+  const marinate=prep().filter(e=>e.x.r&&meta(e.x)[2]).map(e=>{const id=mainP(e.x), i=e.x.items.find(i=>i.id===id);
+    return {e,id,text:`<li><b>${esc(short(id))}</b>, ${amount(id,grams(food(id))*i.m*e.portions)}: ${L(...MARINADE[meta(e.x)[0]||'ua'])}<br><small>${esc(e.n)}, ${e.days.map(weekday).join(', ')}</small></li>`}}).filter(m=>THAW.includes(m.id));
+  const half=marinate.length>5?Math.ceil(marinate.length/2):marinate.length;
+  let h='';
+  [marinate.slice(0,half),marinate.slice(half)].forEach((part,i,all)=>{if(part.length)h+=`<section><h2>${L('Вечір заготовок','Вечер заготовок')}${all[1].length?' '+(i+1):''}</h2><p class="small">${L('Наріж, замаринуй, завакуумуй, підпиши й заморозь.','Нарежь, замаринуй, завакуумируй, подпиши и заморозь.')}</p><ul>${part.map(m=>m.text).join('')}</ul></section>`});
+  const thaw=planDates().filter(d=>thawList(d)).map(d=>`<li>${weekday(shift(d,-1))} ${L('увечері','вечером')}: ${esc(thawList(d))}</li>`).join('');
+  if(thaw) h+=`<section><h2>${L('Коли дістати з морозилки','Когда достать из морозилки')}</h2><ul>${thaw}</ul></section>`;
+  if(Object.keys(MEALS).some(k=>others(k))) h+=`<section><h2>${L('Якщо їсть дитина','Если ест ребёнок')}</h2><p class="small">${L('Відклади порцію до гострих спецій, менше солі та соєвого соусу. Горіхи лише мелені або пастою, виноград і чері розрізай уздовж, перевіряй рибу на кістки. Сиру рибу не давай.','Отложи порцию до острых специй, меньше соли и соевого соуса. Орехи только молотые или пастой, виноград и черри разрезай вдоль, проверяй рыбу на кости. Сырую рыбу не давай.')}</p></section>`;
+  return h;
 }
 
 // ---------- екран ----------
 function vPlan(){
   const sub=planView;
   let h=`<h1>${L('План на тиждень','План на неделю')}</h1><div class="chips">${[['menu',L('Меню','Меню')],['shop',L('Покупки','Покупки')],['prep',L('Заготовки','Заготовки')]].map(([k,n])=>`<button class="${sub===k?'on':''}" data-a="planview" data-v="${k}">${n}</button>`).join('')}</div>`;
-  h+=`<section><h2>${L('Порції на сім’ю','Порции на семью')}</h2><p class="small">${L('У скільки разів більше за твою порцію. Ти = 1, дорослий чоловік ≈ 1,3, дитина ≈ 0,5.','Во сколько раз больше твоей порции. Ты = 1, взрослый мужчина ≈ 1,3, ребёнок ≈ 0,5.')}</p>
-  <div class="people">${Object.entries(MEALS).map(([k,n])=>`<label>${n}<input type="number" min="1" max="15" step="0.5" inputmode="decimal" data-c="people" data-k="${k}" value="${st.people[k]}"></label>`).join('')}</div></section>`;
-  if(!st.plan) return h+`<section><p>${L('Застосунок запропонує меню на 7 днів, а ти заміниш те, що не до смаку.','Приложение предложит меню на 7 дней, а ты заменишь то, что не по вкусу.')}</p><button class="primary wide" data-a="planfill">${L('Скласти меню','Составить меню')}</button></section>`;
+  if(!st.plan) return h+`<section><p>${L('Застосунок запропонує меню на 7 днів, а ти заміниш те, що не до смаку.','Приложение предложит меню на 7 дней, а ты заменишь то, что не по вкусу.')}</p><button class="primary wide" data-a="planfill">${L('Скласти меню','Составить меню')}</button></section>`+vFamily();
   const old=shift(st.plan.start,6)<today();
   if(old) h+=`<section><p class="need">${L('Цей тиждень уже минув.','Эта неделя уже прошла.')}</p><div class="actions"><button class="primary" data-a="planfill">${L('Нове меню','Новое меню')}</button><button data-a="planrepeat">${L('Повторити це меню','Повторить это меню')}</button></div></section>`;
   if(sub==='menu'){
-    h+=planDates().map(d=>`<section><h2>${weekday(d)}</h2>${Object.entries(MEALS).map(([k,n])=>{const x=st.plan.days[d]?.[k];return `<button class="item" data-a="planpick" data-k="${k}" data-v="${d}"><span><small>${n}</small>${x?esc(dishName(x)):'+ '+L('додати','добавить')}</span></button>`}).join('')}</section>`).join('');
+    h+=`<section>${weekSummary()}</section>`;
+    h+=planDates().map(d=>`<section><h2>${weekday(d)} <small>≈ ${dayMinutes(d)} ${L('хв на обід і вечерю','мин на обед и ужин')}</small></h2>${Object.entries(MEALS).map(([k,n])=>{const x=st.plan.days[d]?.[k];return `<button class="item" data-a="planpick" data-k="${k}" data-v="${d}"><span><small>${n}${x?.new?' · '+L('нове','новое'):''}</small>${x?esc(dishName(x)):'+ '+L('додати','добавить')}${x?.side&&others(k)?`<small>${L('сім’ї гарнір','семье гарнир')}: ${esc(short(x.side).toLowerCase())}</small>`:''}</span></button>`}).join('')}</section>`).join('');
+    h+=vFamily();
     h+=`<button class="wide" data-a="planfill">${L('Скласти заново','Составить заново')}</button>`;
   }
   if(sub==='shop'){
@@ -127,9 +220,9 @@ function vPlan(){
     <div class="actions"><button data-a="ownadd">+ ${L('Своя позиція','Своя позиция')}</button><button class="primary" data-a="planshare">${L('Надіслати список','Отправить список')}</button></div>`;
   }
   if(sub==='prep'){
-    h+=`<section><p class="small">${L('Готову їжу в холодильнику зберігай не довше 3–4 днів. Те, що на кінець тижня, заморозь або приготуй пізніше.','Готовую еду в холодильнике храни не дольше 3–4 дней. То, что на конец недели, заморозь или приготовь позже.')}</p></section>`;
-    h+=prep().map(e=>{const r=e.x.r&&allRecipes().find(r=>r.n===e.x.r);return `<section><details><summary><b>${esc(e.n)}</b><small>${MEALS[e.k]}: ${e.days.map(weekday).join(', ')} · ${L('порцій','порций')}: ${num(e.days.length*st.people[e.k])}</small></summary>
-    <ul>${e.x.items.map(i=>{const f=food(i.id);return `<li>${esc(f.n.replace(/ \(.*\)/,''))}: ${amount(i.id,grams(f)*i.m*st.people[e.k]*e.days.length)}</li>`}).join('')}</ul>${r?`<p>${esc(recipe(r).how)}</p>`:''}</details></section>`}).join('');
+    h+=vPrep()+`<section><p class="small">${L('Готову їжу зберігай у холодильнику не довше 3 днів, рибу 2 дні. Курка та індичка готові при 74 °C всередині, інший фарш при 71 °C.','Готовую еду храни в холодильнике не дольше 3 дней, рыбу 2 дня. Курица и индейка готовы при 74 °C внутри, прочий фарш при 71 °C.')}</p></section><h2>${L('Страви тижня','Блюда недели')}</h2>`;
+    h+=prep().map(e=>{const r=e.x.r&&allRecipes().find(r=>r.n===e.x.r);return `<section><details><summary><b>${esc(e.n)}</b><small>${MEALS[e.k]}: ${e.days.map(weekday).join(', ')} · ${L('порцій','порций')}: ${num(e.portions)}</small></summary>
+    <ul>${e.x.items.map(i=>`<li>${esc(short(i.id))}: ${amount(i.id,grams(food(i.id))*i.m*e.portions)}</li>`).join('')}</ul>${r?`<p>${esc(recipe(r).how)}</p>`:''}</details></section>`}).join('');
   }
   return h;
 }
@@ -146,9 +239,10 @@ function vPlanSheet(){
   ${x?`<button class="wide" data-a="planset" data-v="none">${L('Прибрати з плану','Убрать из плана')}</button>`:''}`;
 }
 
-let planView='menu';
+let planView='menu', famOpen=false;
 const PLAN_ACT = {
   planview:v=>{planView=v},
+  exclude:v=>{st.exclude=excluded(v)?st.exclude.filter(i=>i!==v):st.exclude.concat(v);famOpen=true;saveSt()},
   planfill:()=>{if(st.plan&&!confirm(L('Замінити поточне меню новим?','Заменить текущее меню новым?')))return;fillWeek();planView='menu'},
   planrepeat:()=>{const old=planDates().map(d=>st.plan.days[d]), start=today(), days={};old.forEach((x,i)=>days[shift(start,i)]=x);st.plan={start,days,done:{},own:[]};saveSt()},
   planpick:(v,k)=>{sheet={type:'planpick',d:v,k,both:false}},
@@ -159,7 +253,7 @@ const PLAN_ACT = {
     else if(v[0]==='d') x={d:st.dishes[+v.slice(1)].n,items:st.dishes[+v.slice(1)].items.map(i=>({...i}))};
     else if(v[0]==='r') x=fromRecipe(k,allRecipes().find(r=>r.n===v.slice(1)));
     const dates=[d].concat(both&&planDates().includes(shift(d,1))?[shift(d,1)]:[]);
-    for(const day_ of dates){(st.plan.days[day_]=st.plan.days[day_]||{})[k]=copy(x)}
+    for(const day_ of dates){const d_=st.plan.days[day_]=st.plan.days[day_]||{}, side=d_[k]?.side; d_[k]=copy(x); if(x&&side)d_[k].side=side}
     st.plan.done={}; saveSt();
     // після «іншої тарілки» лишаємо вікно відкритим, щоб можна було гортати варіанти
     sheet = v==='plate'?{type:'planpick',d,k,both}:null;
@@ -174,8 +268,9 @@ const PLAN_ACT = {
   }
 };
 
+document.addEventListener('toggle',e=>{if(e.target.matches?.('details[data-fam]'))famOpen=e.target.open},true);
 document.addEventListener('change',e=>{
   const c=e.target.dataset.c, k=e.target.dataset.k;
-  if(c==='people'){st.people[k]=Math.min(15,Math.max(1,parseFloat(e.target.value.replace(',','.'))||1));saveSt()}
+  if(c==='people'){st.people[k]=Math.min(15,Math.max(1,parseFloat(e.target.value.replace(',','.'))||1));if(st.plan)st.plan.done={};saveSt()}
   if(c==='bought'){st.plan.done[k]=e.target.checked;saveSt()}
 });
